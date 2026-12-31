@@ -1,1 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#001a1a">
+<title>JARVIS</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% 45%,#063b3b 0,#021818 45%,#000 78%);color:#bffcff;font-family:Arial,sans-serif;height:100dvh;overflow:hidden}
+#top{text-align:center;padding:18px 20px 0;letter-spacing:8px;font-weight:bold;color:#7fe7e7;text-shadow:0 0 12px #0ff}
+#words{text-align:center;min-height:44px;padding:8px 24px;font-size:17px;color:#dff}
+#stage{position:relative;height:58dvh}canvas{width:100%;height:100%;display:block}
+#center{position:absolute;inset:0;display:grid;place-items:center;text-align:center;pointer-events:none}
+#big{font-size:clamp(38px,11vw,76px);letter-spacing:10px;font-weight:800;color:rgba(150,255,255,.9);text-shadow:0 0 8px #0ff,0 0 28px #09c;transition:opacity .6s}
+#sub{font-size:20px;letter-spacing:3px;color:#9ff}
+#chat{height:15dvh;overflow:auto;padding:0 18px;font-size:15px;line-height:1.45}
+#bar{display:flex;gap:8px;padding:10px}
+input[type=text]{flex:1;background:#022;border:1px solid #177;border-radius:24px;color:#fff;padding:13px 16px;font-size:16px}
+button{background:#033;border:1px solid #2aa;color:#cff;border-radius:24px;padding:0 16px;font-size:16px}
+#tools{display:flex;gap:8px;justify-content:center;padding-bottom:10px}
+#tools button{font-size:13px;padding:8px 12px}
+img#pic{position:absolute;right:14px;top:90px;width:74px;border:1px solid #2aa;border-radius:10px;display:none}
+</style>
+</head>
+<body>
+<div id="top">JARVIS</div>
+<div id="words">Allow me to introduce myself. I am Jarvis.</div>
+<img id="pic">
+<div id="stage"><canvas id="c"></canvas><div id="center"><div><div id="big">JARVIS</div><div id="sub"></div></div></div></div>
+<div id="chat"></div>
+<div id="bar">
+<input id="txt" type="text" placeholder="Type to Jarvis">
+<button id="send">Send</button><button id="mic">🎙</button>
+</div>
+<div id="tools">
+<label><button onclick="document.getElementById('file').click()">📷 Picture</button></label>
+<input id="file" type="file" accept="image/*" capture="environment" hidden>
+<button id="backup">Backup</button>
+<button id="restoreBtn">Restore</button>
+<input id="restore" type="file" accept=".json" hidden>
+<button id="clear">Clear Memory</button>
+</div>
 
+<script>
+const $=id=>document.getElementById(id);
+let memory=JSON.parse(localStorage.getItem('jarvisMemory')||'[]');
+let awakeUntil=0, level=0, targetLevel=0, mode='jarvis';
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+
+function save(){localStorage.setItem('jarvisMemory',JSON.stringify(memory));}
+function show(who,text){$('chat').innerHTML+=`<div><b>${who}:</b> ${text}</div>`;$('chat').scrollTop=99999;}
+function setCenter(big,sub=''){ $('big').textContent=big;$('sub').textContent=sub; }
+
+function speak(text){
+  $('words').textContent=text;
+  const u=new SpeechSynthesisUtterance(text);
+  const voices=speechSynthesis.getVoices();
+  u.voice=voices.find(v=>/en-GB/i.test(v.lang)&&/male|daniel|george|arthur/i.test(v.name))||voices.find(v=>/en-GB/i.test(v.lang))||voices[0];
+  u.rate=.92;u.pitch=.75;
+  u.onstart=()=>targetLevel=1;u.onend=()=>targetLevel=0;
+  speechSynthesis.cancel();speechSynthesis.speak(u);
+}
+
+function reply(input,spoken){
+  let q=input.toLowerCase().trim(), out='';
+  const now=new Date();
+  if(q.includes('forget that')||q.includes('forget it')){memory.pop();save();out='Forgotten, sir.';}
+  else if(q.startsWith('remember ')||q.includes('my plan')||q.includes('i have to')||q.includes('remind me')){
+    memory.push({text:input,date:now.toISOString()});save();out='Noted, sir. I shall remember that.';
+  }
+  else if(q.includes('what do you remember')||q.includes('my plans')){
+    out=memory.length?'You asked me to remember: '+memory.map(m=>m.text).join('. '):'Nothing at present, sir.';
+  }
+  else if(q.includes('time')){mode='time';setCenter(now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}));out='The time is '+now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+', sir.';}
+  else if(q.includes('date')||q.includes('what day')){mode='date';setCenter(now.getDate(),now.toLocaleDateString([], {month:'long',weekday:'long'}).toUpperCase());out='Today is '+now.toLocaleDateString([], {weekday:'long',day:'numeric',month:'long',year:'numeric'})+', sir.';}
+  else if(q.includes('hello')||q.includes('hi jarvis'))out='Good day, sir. How may I assist you?';
+  else if(q.includes('who are you'))out='I am Jarvis, a virtual artificial intelligence, here to assist you, sir.';
+  else if(q.includes('thank'))out='Always a pleasure, sir.';
+  else out='Understood, sir. You said: '+input;
+  show('Jarvis',out);
+  if(spoken)speak(out);else $('words').textContent=out;
+  setTimeout(()=>{if(mode!=='listen'){mode='jarvis';setCenter('JARVIS');}},5000);
+}
+
+$('send').onclick=()=>{let v=$('txt').value.trim();if(!v)return;$('txt').value='';show('You',v);reply(v,false);};
+$('txt').onkeydown=e=>{if(e.key==='Enter')$('send').click();};
+
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec;
+if(SR){
+  rec=new SR();rec.continuous=true;rec.interimResults=false;rec.lang='en-AU';
+  rec.onresult=e=>{
+    let text=e.results[e.results.length-1][0].transcript.trim();
+    let low=text.toLowerCase();
+    if(Date.now()>awakeUntil && !low.includes('jarvis'))return;
+    awakeUntil=Date.now()+60000;
+    text=text.replace(/jarvis[,. ]*/i,'').trim();
+    mode='listen';setCenter('🎙');
+    if(!text){speak('Yes, sir?');return;}
+    show('You',text);reply(text,true);
+  };
+  rec.onend=()=>{try{rec.start();}catch(e){}};
+}
+$('mic').onclick=async()=>{
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const ctx=new AudioContext(),src=ctx.createMediaStreamSource(stream),an=ctx.createAnalyser();
+    an.fftSize=256;src.connect(an);
+    const data=new Uint8Array(an.frequencyBinCount);
+    (function meter(){an.getByteFrequencyData(data);targetLevel=Math.min(1,data.reduce((a,b)=>a+b,0)/data.length/70);requestAnimationFrame(meter);})();
+  }catch(e){}
+  awakeUntil=Date.now()+60000;mode='listen';setCenter('🎙');speak('Yes, sir?');
+  if(rec)try{rec.start();}catch(e){}
+};
+
+$('file').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  $('pic').src=URL.createObjectURL(f);$('pic').style.display='block';
+  memory.push({text:'Picture received: '+f.name+' on '+new Date().toLocaleString(),date:new Date().toISOString()});save();
+  show('Jarvis','Image received, sir.');speak('Image received, sir.');
+};
+$('clear').onclick=()=>{if(confirm('Clear all memory, sir?')){memory=[];save();show('Jarvis','Memory cleared, sir.');}};
+$('backup').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(memory)],{type:'application/json'}));
+  a.download='jarvis-memory.json';a.click();
+};
+$('restoreBtn').onclick=()=>$('restore').click();
+$('restore').onchange=async e=>{memory=JSON.parse(await e.target.files[0].text());save();show('Jarvis','Memory restored, sir.');};
+
+// Particle sphere, like the video
+const cv=$('c'),g=cv.getContext('2d');let W,H,pts=[];
+function resize(){W=cv.width=cv.offsetWidth*devicePixelRatio;H=cv.height=cv.offsetHeight*devicePixelRatio;}
+addEventListener('resize',resize);resize();
+for(let i=0;i<1400;i++){
+  let y=1-(i/1399)*2,r=Math.sqrt(1-y*y),t=i*2.39996;
+  pts.push({x:Math.cos(t)*r,y:y,z:Math.sin(t)*r});
+}
+let rot=0;
+function draw(time){
+  level+=(targetLevel-level)*.06;rot+=.003+level*.01;
+  g.clearRect(0,0,W,H);
+  const cx=W/2,cy=H/2,R=Math.min(W,H)*.38;
+  for(let ring=0;ring<3;ring++){
+    g.beginPath();
+    for(let a=0;a<=Math.PI*2+.1;a+=.05){
+      let wob=Math.sin(a*5+time*.002+ring)*(.012+level*.055)+Math.sin(a*11-time*.003)*.008;
+      let rr=R*(1-ring*.16+wob);
+      let x=cx+Math.cos(a+ring*.4)*rr,y=cy+Math.sin(a+ring*.4)*rr*.96;
+      a===0?g.moveTo(x,y):g.lineTo(x,y);
+    }
+    g.strokeStyle=`rgba(60,230,230,${.35-ring*.08})`;g.lineWidth=2*devicePixelRatio;g.shadowBlur=18;g.shadowColor='#0cc';g.stroke();
+  }
+  for(const p of pts){
+    let x=p.x*Math.cos(rot)-p.z*Math.sin(rot),z=p.x*Math.sin(rot)+p.z*Math.cos(rot);
+    let pulse=1+Math.sin(time*.002+p.y*6)*.015+level*.08*Math.sin(p.y*9+time*.01);
+    let sx=cx+x*R*.72*pulse,sy=cy+p.y*R*.72*pulse;
+    let a=.12+((z+1)/2)*.75;
+    g.fillStyle=`rgba(110,255,255,${a})`;
+    g.fillRect(sx,sy,1.6*devicePixelRatio,1.6*devicePixelRatio);
+  }
+  if(mode==='jarvis')$('big').style.opacity=.55+Math.abs(Math.sin(time*.0007))*.45;
+  else $('big').style.opacity=1;
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+speechSynthesis.getVoices();
+</script>
+</body>
+</html>
